@@ -11,9 +11,10 @@ type Busca = Record<string, string | string[] | undefined>
 const lista = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v])
 
 /**
- * Relatório para enviar a terceiros: total de pontos disponíveis em cada
- * programa escolhido, somando só as pessoas escolhidas, sem o saldo de cada uma.
- * Contas nunca conferidas com o app contam como zero (mesma regra do estoque).
+ * Relatório para enviar a terceiros: pontos disponíveis de cada pessoa
+ * escolhida em cada programa escolhido (pessoas nas linhas, programas nas
+ * colunas, total no rodapé). Contas nunca conferidas com o app contam como
+ * zero (mesma regra do estoque).
  */
 export default async function RelatorioProgramas({ searchParams }: { searchParams: Promise<Busca> }) {
   await exigirUsuario()
@@ -26,21 +27,22 @@ export default async function RelatorioProgramas({ searchParams }: { searchParam
 
   let semConferencia = 0
   let conferidoAte: Date | null = null
-  const linhas = programasEscolhidos.map((pr) => {
-    let pontos = 0
-    for (const t of pessoasEscolhidas) {
+  const disponivel = new Map<string, number>()
+  for (const t of pessoasEscolhidas) {
+    for (const pr of programasEscolhidos) {
       const k = chavePosicao(t.id, pr.id)
-      const saldo = carteira.posicoes.get(k)?.pontos ?? 0
+      const saldo = Math.max(carteira.posicoes.get(k)?.pontos ?? 0, 0)
       const c = conferencias.get(k)
       if (!c) {
         if (saldo > 0) semConferencia++
         continue
       }
-      if (saldo > 0) pontos += saldo
+      disponivel.set(k, saldo)
       if (saldo > 0 && (!conferidoAte || c.conferidoEm < conferidoAte)) conferidoAte = c.conferidoEm
     }
-    return { programa: pr.nome, pontos }
-  })
+  }
+  const pontosDe = (titularId: string, programaId: string) => disponivel.get(chavePosicao(titularId, programaId)) ?? 0
+  const totalPrograma = (programaId: string) => pessoasEscolhidas.reduce((s, t) => s + pontosDe(t.id, programaId), 0)
 
   const formulario = (
     <form method="get" className="cartao mb-6 space-y-4 p-4 nao-imprimir">
@@ -80,7 +82,7 @@ export default async function RelatorioProgramas({ searchParams }: { searchParam
       <div className="nao-imprimir">
         <Cabecalho
           titulo="Relatório por programa"
-          descricao="Total de pontos disponíveis em cada programa, somando só as pessoas escolhidas (sem o saldo de cada uma)."
+          descricao="Pontos disponíveis de cada pessoa escolhida em cada programa escolhido, pronto para imprimir ou salvar em PDF."
         />
       </div>
       {formulario}
@@ -91,33 +93,53 @@ export default async function RelatorioProgramas({ searchParams }: { searchParam
       ) : (
         <Cartao>
           <h2 className="text-xl font-semibold text-slate-900">Pontos disponíveis por programa</h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 mb-4 text-sm text-slate-600">
             Emitido em {formatarData(hoje())}
             {conferidoAte && <> · saldos conferidos com os programas até {formatarData(conferidoAte)}</>}
           </p>
-          <p className="mt-1 mb-4 text-sm text-slate-600">Pessoas incluídas: {pessoasEscolhidas.map((t) => t.nome).join(', ')}</p>
           <Tabela>
             <thead>
               <tr>
-                <Th>Programa</Th>
-                <Th alinhar="direita">Pontos disponíveis</Th>
+                <Th>Pessoa</Th>
+                {programasEscolhidos.map((pr) => (
+                  <Th key={pr.id} alinhar="direita">
+                    {pr.nome}
+                  </Th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {linhas.map((l) => (
-                <tr key={l.programa}>
-                  <Td className="font-medium">{l.programa}</Td>
-                  <Td alinhar="direita" className="font-semibold">
-                    {formatarPontos(l.pontos)}
-                  </Td>
+              {pessoasEscolhidas.map((t) => (
+                <tr key={t.id}>
+                  <Td className="font-medium">{t.nome}</Td>
+                  {programasEscolhidos.map((pr) => {
+                    const pontos = pontosDe(t.id, pr.id)
+                    return (
+                      <Td key={pr.id} alinhar="direita" className={pontos === 0 ? 'text-slate-400' : ''}>
+                        {formatarPontos(pontos)}
+                      </Td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
+            {pessoasEscolhidas.length > 1 && (
+              <tfoot>
+                <tr className="font-semibold">
+                  <Td>Total</Td>
+                  {programasEscolhidos.map((pr) => (
+                    <Td key={pr.id} alinhar="direita">
+                      {formatarPontos(totalPrograma(pr.id))}
+                    </Td>
+                  ))}
+                </tr>
+              </tfoot>
+            )}
           </Tabela>
           {semConferencia > 0 && (
             <div className="mt-4 nao-imprimir">
               <Aviso tom="amarelo">
-                {semConferencia} conta(s) com saldo nunca conferido ficaram fora do total. Confira em Conferência de saldos.
+                {semConferencia} conta(s) com saldo nunca conferido aparecem como zero. Confira em Conferência de saldos.
               </Aviso>
             </div>
           )}
