@@ -235,8 +235,14 @@ model Clube {
   /// Dia do mês em que os pontos caem (1 a 31; em meses mais curtos, o último dia).
   dia            Int
   pontos         Int
-  /// Bônus mensal do clube (sem custo). Zero se não houver.
+  /// Bônus mensal promocional (sem custo). Zero se não houver.
   bonus          Int            @default(0)
+  /// Último mês do bônus mensal promocional (normalmente 12 meses). Vazio = sem prazo.
+  bonusAte       DateTime?      @db.Date
+  /// Bônus por tempo de assinatura, creditado de 3 em 3 meses (sem custo).
+  bonusTrimestral    Int        @default(0)
+  /// Um dos meses (1 a 12) em que o bônus trimestral cai; repete a cada 3 meses.
+  mesBonusTrimestral Int?
   /// Valor da mensalidade (centavos).
   valor          Int            @default(0)
   formaPagamento FormaPagamento @default(CARTAO)

@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { clubesAutomaticosLigados } from '@/lib/clubes'
 import { centavosParaCampo, dataParaCampo, formatarData, formatarPontos, hoje } from '@/lib/formatos'
 import { FORMAS_PAGAMENTO, rotulo } from '@/lib/rotulos'
+import { mesesTrimestrais } from '@/lib/clubes-regras'
 import { BotaoAcao, BotaoEnviar, Formulario } from '@/components/form'
 import { Aviso, Cabecalho, Campo, Cartao, Dinheiro, Etiqueta, Tabela, Td, Th, Vazio } from '@/components/ui'
 import {
@@ -71,7 +72,8 @@ export default async function Clubes({ searchParams }: { searchParams: Promise<B
                   <Th>Programa</Th>
                   <Th alinhar="direita">Dia</Th>
                   <Th alinhar="direita">Pontos</Th>
-                  <Th alinhar="direita">Bônus</Th>
+                  <Th alinhar="direita">Bônus mensal</Th>
+                  <Th alinhar="direita">Bônus trimestral</Th>
                   <Th alinhar="direita">Mensalidade</Th>
                   <Th>Pagamento</Th>
                   <Th>Desde</Th>
@@ -93,7 +95,16 @@ export default async function Clubes({ searchParams }: { searchParams: Promise<B
                       </Td>
                       <Td alinhar="direita">{c.dia}</Td>
                       <Td alinhar="direita">{formatarPontos(c.pontos)}</Td>
-                      <Td alinhar="direita">{c.bonus ? formatarPontos(c.bonus) : '—'}</Td>
+                      <Td alinhar="direita">
+                        {c.bonus ? formatarPontos(c.bonus) : '—'}
+                        {c.bonus > 0 && c.bonusAte && (
+                          <div className="text-xs text-slate-500">até {formatarData(c.bonusAte).slice(3)}</div>
+                        )}
+                      </Td>
+                      <Td alinhar="direita">
+                        {c.bonusTrimestral ? formatarPontos(c.bonusTrimestral) : '—'}
+                        {c.bonusTrimestral > 0 && <div className="text-xs text-slate-500">{mesesTrimestrais(c.mesBonusTrimestral)}</div>}
+                      </Td>
                       <Td alinhar="direita">
                         <Dinheiro centavos={c.valor} />
                       </Td>
@@ -176,8 +187,22 @@ export default async function Clubes({ searchParams }: { searchParams: Promise<B
             <Campo rotulo="Pontos do clube">
               <input type="text" inputMode="numeric" name="pontos" defaultValue={emEdicao ? formatarPontos(emEdicao.pontos) : ''} required className="campo" />
             </Campo>
-            <Campo rotulo="Bônus mensal" dica="Deixe vazio se não houver.">
+            <Campo rotulo="Bônus mensal promocional" dica="Todo mês, enquanto durar a promoção. Vazio se não houver.">
               <input type="text" inputMode="numeric" name="bonus" defaultValue={emEdicao?.bonus ? formatarPontos(emEdicao.bonus) : ''} className="campo" />
+            </Campo>
+            <Campo rotulo="Bônus mensal até" dica="Último mês da promoção (normalmente 12 meses). Vazio = sem prazo.">
+              <input type="month" name="bonusAte" defaultValue={emEdicao?.bonusAte ? dataParaCampo(emEdicao.bonusAte).slice(0, 7) : ''} className="campo" />
+            </Campo>
+            <Campo rotulo="Bônus trimestral" dica="Por tempo de assinatura, de 3 em 3 meses. Vazio se não houver.">
+              <input type="text" inputMode="numeric" name="bonusTrimestral" defaultValue={emEdicao?.bonusTrimestral ? formatarPontos(emEdicao.bonusTrimestral) : ''} className="campo" />
+            </Campo>
+            <Campo rotulo="Bônus trimestral cai em" dica="Escolha um dos meses; repete a cada 3.">
+              <select name="mesBonusTrimestral" defaultValue={emEdicao?.mesBonusTrimestral ? ((emEdicao.mesBonusTrimestral - 1) % 3) + 1 : ''} className="campo">
+                <option value="">—</option>
+                {[1, 2, 3].map((m) => (
+                  <option key={m} value={m}>{mesesTrimestrais(m)}</option>
+                ))}
+              </select>
             </Campo>
             <Campo rotulo="Mensalidade (R$)">
               <input type="text" inputMode="decimal" name="valor" defaultValue={emEdicao ? centavosParaCampo(emEdicao.valor) : ''} className="campo" />
