@@ -501,6 +501,44 @@ export const FERRAMENTAS: Ferramenta[] = [
     },
   },
   {
+    name: 'salvar_cartao',
+    edicao: true,
+    description:
+      'Cadastra ou altera um cartão de crédito (usado nos lançamentos e clubes). Sem id, cria. final = últimos dígitos ' +
+      '(ou vazio se não souber); ativo=false desativa. Ao alterar, só os campos informados mudam.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        nome: { type: 'string' },
+        final: { type: ['string', 'null'] },
+        ativo: { type: 'boolean' },
+      },
+    },
+    executar: async (args) => {
+      const atual = args.id ? await db.cartao.findUnique({ where: { id: String(args.id) } }) : null
+      if (args.id && !atual) throw new ErroFerramenta('Cartão não encontrado.')
+      const nome = args.nome !== undefined ? String(args.nome).trim() : atual?.nome
+      if (!nome) throw new ErroFerramenta('Informe o nome do cartão.')
+      const repetido = await db.cartao.findFirst({ where: { nome: { equals: nome, mode: 'insensitive' }, NOT: atual ? { id: atual.id } : undefined } })
+      if (repetido) throw new ErroFerramenta(`Já existe um cartão chamado "${repetido.nome}".`)
+      const dados = {
+        nome,
+        final: args.final !== undefined ? (args.final ? String(args.final).trim() : null) : (atual?.final ?? null),
+        ativo: args.ativo !== undefined ? Boolean(args.ativo) : (atual?.ativo ?? true),
+      }
+      const salvo = atual ? await db.cartao.update({ where: { id: atual.id }, data: dados }) : await db.cartao.create({ data: dados })
+      await auditar({
+        usuario: USUARIO_CLAUDE,
+        acao: atual ? 'ALTERAR' : 'CRIAR',
+        entidade: 'Cartao',
+        entidadeId: salvo.id,
+        resumo: `${atual ? 'Alterou' : 'Cadastrou'} o cartão ${salvo.nome}${salvo.final ? ` (final ${salvo.final})` : ''}${salvo.ativo ? '' : ' (inativo)'}`,
+      })
+      return { id: salvo.id, nome: salvo.nome, final: salvo.final, ativo: salvo.ativo }
+    },
+  },
+  {
     name: 'marcar_conferida',
     edicao: true,
     description:
