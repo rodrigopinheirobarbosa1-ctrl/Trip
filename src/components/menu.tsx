@@ -20,6 +20,7 @@ const GRUPOS: Grupo[] = [
       { href: '/extrato', texto: 'Extrato' },
       { href: '/conferencias', texto: 'Conferência de saldos' },
       { href: '/relatorio-programas', texto: 'Relatório por programa' },
+      { href: '/clubes', texto: 'Clubes' },
     ],
   },
   {

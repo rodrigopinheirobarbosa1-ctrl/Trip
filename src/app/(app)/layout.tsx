@@ -1,10 +1,13 @@
 import { exigirUsuario } from '@/lib/auth'
 import { Menu } from '@/components/menu'
 import { contarPendencias } from '@/lib/pendencias'
+import { lancarClubesVencidos } from '@/lib/clubes'
 
 // Toda tela dentro deste grupo exige usuário autenticado.
 export default async function LayoutAplicacao({ children }: { children: React.ReactNode }) {
   const usuario = await exigirUsuario()
+  // Lança os clubes do mês que já venceram (no máximo a cada 10 minutos).
+  await lancarClubesVencidos().catch((e) => console.error('Falha ao lançar clubes automáticos', e))
   const pendencias = await contarPendencias()
 
   return (
