@@ -4,6 +4,8 @@ import { auditar } from './audit'
 import type { UsuarioLogado } from './auth'
 import { chavePosicao } from './carteira'
 import { formatarData, formatarPontos } from './formatos'
+import { carregarCarteira } from './dados'
+import { confirmarPrevistos } from './clubes'
 
 /**
  * Conferência de saldo: a data em que o saldo de uma pessoa num programa foi
@@ -90,7 +92,7 @@ export async function marcarConferida(dados: {
   conferidoEm: Date
   saldo: number
   observacao?: string | null
-}): Promise<void> {
+}): Promise<{ confirmados: number }> {
   const { usuario, titular, programa, conferidoEm, saldo } = dados
   const observacao = dados.observacao?.trim() || null
   const valores = { conferidoEm, saldo, observacao, registradoEm: new Date(), registradoPor: usuario.nome }
@@ -106,4 +108,11 @@ export async function marcarConferida(dados: {
     entidadeId: registro.id,
     resumo: `Conferiu ${titular.nome} · ${programa.nome}: saldo ${formatarPontos(saldo)} em ${formatarData(conferidoEm)}`,
   })
+
+  // O extrato bateu: os clubes lançados automaticamente até a data ficam confirmados.
+  const [carteira, conferencias] = await Promise.all([carregarCarteira(), carregarConferencias()])
+  const k = chavePosicao(titular.id, programa.id)
+  const situacao = situacaoConferencia(conferencias.get(k), carteira.posicoes.get(k)?.pontos ?? 0)
+  if (situacao !== 'EM_DIA') return { confirmados: 0 }
+  return { confirmados: await confirmarPrevistos({ usuario, titular, programa, ate: conferidoEm }) }
 }

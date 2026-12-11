@@ -23,6 +23,7 @@ import { CATEGORIAS_ENTRADA, FORMAS_PAGAMENTO, TIPOS_SAIDA } from './rotulos'
 import { gravarEntrada, gravarSaida, gravarTransferencia, removerEntrada, removerSaida, removerTransferencia } from './lancamentos'
 import { USUARIO_CLAUDE } from './ligacao-claude'
 import { carregarConferencias, marcarConferida, situacaoConferencia, type Conferencia } from './conferencias'
+import { clubesAutomaticosLigados, confirmarPrevistos, definirClubesAutomaticos, lancarClubesVencidos } from './clubes'
 
 type Args = Record<string, unknown>
 type Ferramenta = {
@@ -94,7 +95,7 @@ async function verLancamento(tipo: string, id: string) {
     return {
       tipo, id: e.id, data: dia(e.data), pessoa: e.titular.nome, programa: e.programa.nome, categoria: e.categoria,
       pontos: e.pontos, valor: reais(e.valor), formaPagamento: e.formaPagamento, parcelas: e.parcelas,
-      cartao: e.cartao?.nome ?? null, observacao: e.observacao, lancadoPor: e.criadoPor, lancadoEm: e.criadoEm,
+      cartao: e.cartao?.nome ?? null, observacao: e.observacao, previsto: e.previsto, lancadoPor: e.criadoPor, lancadoEm: e.criadoEm,
       custoNoLote: reais(carteira.lotes.get(chavePosicao(e.titularId, e.programaId))?.find((l) => l.id === e.id)?.custo),
     }
   }
@@ -161,7 +162,7 @@ async function listarLancamentos(args: Args) {
         const e = ent.get(l.id)
         linha = {
           ...base, tipo: 'entrada', categoria: e?.categoria, valor: reais(e?.valor), formaPagamento: e?.formaPagamento,
-          parcelas: e?.parcelas, cartao: e?.cartao?.nome ?? null, observacao: e?.observacao, lancadoPor: e?.criadoPor,
+          parcelas: e?.parcelas, cartao: e?.cartao?.nome ?? null, observacao: e?.observacao, previsto: e?.previsto || undefined, lancadoPor: e?.criadoPor,
         }
       } else if (l.tipo === 'SAIDA') {
         if (tipo && tipo !== 'saida') continue
@@ -523,14 +524,135 @@ export const FERRAMENTAS: Ferramenta[] = [
       if (data.getTime() > hoje().getTime()) throw new ErroFerramenta('A data da conferência não pode ser no futuro.')
       const saldo = Number(args.saldo)
       if (!Number.isInteger(saldo)) throw new ErroFerramenta('Saldo inválido (número inteiro de pontos).')
-      await marcarConferida({
+      const { confirmados } = await marcarConferida({
         usuario: USUARIO_CLAUDE, titular, programa, conferidoEm: data, saldo,
         observacao: typeof args.observacao === 'string' ? args.observacao : null,
       })
       const [carteira, conferencias] = await Promise.all([carregarCarteira(), carregarConferencias()])
       const k = chavePosicao(titular.id, programa.id)
       const pontos = carteira.posicoes.get(k)?.pontos ?? 0
-      return { pessoa: titular.nome, programa: programa.nome, saldoTrip: pontos, ...dadosConferencia(conferencias.get(k), pontos) }
+      return {
+        pessoa: titular.nome, programa: programa.nome, saldoTrip: pontos, ...dadosConferencia(conferencias.get(k), pontos),
+        clubesConfirmados: confirmados,
+      }
+    },
+  },
+  {
+    name: 'ver_clubes',
+    description:
+      'Clubes (assinaturas mensais) cadastrados: todo mês, no dia do clube, o Trip lança sozinho os pontos (compra com o valor ' +
+      'da mensalidade) e o bônus como entradas "previstas", que ficam aguardando o extrato. Mostra também se o lançamento ' +
+      'automático está ligado e as entradas ainda previstas.',
+    inputSchema: { type: 'object', properties: {} },
+    executar: async () => {
+      const [ligado, clubes, previstas] = await Promise.all([
+        clubesAutomaticosLigados(),
+        db.clube.findMany({ include: { titular: true, programa: true, cartao: true }, orderBy: { criadoEm: 'asc' } }),
+        db.entrada.findMany({ where: { previsto: true }, include: { titular: true, programa: true }, orderBy: { data: 'asc' } }),
+      ])
+      return {
+        lancamentoAutomaticoLigado: ligado,
+        clubes: clubes.map((c) => ({
+          id: c.id, pessoa: c.titular.nome, programa: c.programa.nome, dia: c.dia, pontos: c.pontos, bonus: c.bonus,
+          valor: reais(c.valor), formaPagamento: c.formaPagamento, cartao: c.cartao?.nome ?? null, inicio: dia(c.inicio),
+          ativo: c.ativo, observacao: c.observacao,
+        })),
+        entradasPrevistas: previstas.map((e) => ({
+          id: e.id, data: dia(e.data), pessoa: e.titular.nome, programa: e.programa.nome, categoria: e.categoria, pontos: e.pontos,
+        })),
+      }
+    },
+  },
+  {
+    name: 'salvar_clube',
+    edicao: true,
+    description:
+      'Cria ou altera um clube (assinatura mensal). Sem id, cria. dia = dia do mês em que os pontos caem; pontos = pontos do ' +
+      'clube; bonus = bônus mensal (0 se não houver); valor = mensalidade em reais; inicio = primeiro mês a lançar ' +
+      '(AAAA-MM-DD; os meses anteriores não são lançados). ativo=false desliga o clube. Ao alterar, só os campos informados mudam.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' }, pessoa: PESSOA, programa: PROGRAMA,
+        dia: { type: 'number' }, pontos: { type: 'number' }, bonus: { type: 'number' },
+        valor: { type: 'number', description: 'Mensalidade em reais.' },
+        formaPagamento: { type: 'string', enum: ['PIX', 'CARTAO', 'BOLETO', 'DINHEIRO', 'OUTRO', 'SEM_DESEMBOLSO'] },
+        cartao: { type: 'string', description: 'Nome ou id do cartão.' },
+        inicio: DATA, ativo: { type: 'boolean' }, observacao: { type: 'string' },
+      },
+    },
+    executar: async (args) => {
+      const [nomes, cartoes] = await Promise.all([carregarNomes(), db.cartao.findMany()])
+      const atual = args.id ? await db.clube.findUnique({ where: { id: String(args.id) } }) : null
+      if (args.id && !atual) throw new ErroFerramenta('Clube não encontrado.')
+      const titularId = args.pessoa !== undefined ? achar(nomes.titulares, args.pessoa, 'Pessoa').id : atual?.titularId
+      const programaId = args.programa !== undefined ? achar(nomes.programas, args.programa, 'Programa').id : atual?.programaId
+      const diaClube = args.dia !== undefined ? Number(args.dia) : atual?.dia
+      const pontos = args.pontos !== undefined ? Number(args.pontos) : atual?.pontos
+      const bonus = args.bonus !== undefined ? Number(args.bonus) : (atual?.bonus ?? 0)
+      const valor = args.valor !== undefined ? Math.round(Number(args.valor) * 100) : (atual?.valor ?? 0)
+      const inicio = args.inicio !== undefined ? lerData(args.inicio) : (atual?.inicio ?? hoje())
+      if (!titularId || !programaId) throw new ErroFerramenta('Informe pessoa e programa.')
+      if (!diaClube || !Number.isInteger(diaClube) || diaClube < 1 || diaClube > 31) throw new ErroFerramenta('Dia inválido (1 a 31).')
+      if (!pontos || !Number.isInteger(pontos) || pontos <= 0) throw new ErroFerramenta('Pontos inválidos.')
+      if (!Number.isInteger(bonus) || bonus < 0) throw new ErroFerramenta('Bônus inválido.')
+      if (!Number.isFinite(valor) || valor < 0) throw new ErroFerramenta('Valor inválido.')
+      if (!inicio) throw new ErroFerramenta('Data de início inválida (AAAA-MM-DD).')
+      const formaPagamento = (args.formaPagamento as string | undefined) ?? atual?.formaPagamento ?? 'CARTAO'
+      if (!['PIX', 'CARTAO', 'BOLETO', 'DINHEIRO', 'OUTRO', 'SEM_DESEMBOLSO'].includes(formaPagamento))
+        throw new ErroFerramenta('Forma de pagamento inválida.')
+      const cartaoId =
+        args.cartao !== undefined ? (args.cartao ? achar(cartoes, args.cartao, 'Cartão').id : null) : (atual?.cartaoId ?? null)
+      const dados = {
+        titularId, programaId, dia: diaClube, pontos, bonus, valor,
+        formaPagamento: formaPagamento as 'PIX' | 'CARTAO' | 'BOLETO' | 'DINHEIRO' | 'OUTRO' | 'SEM_DESEMBOLSO',
+        cartaoId, inicio,
+        ativo: args.ativo !== undefined ? Boolean(args.ativo) : (atual?.ativo ?? true),
+        observacao: args.observacao !== undefined ? String(args.observacao) || null : (atual?.observacao ?? null),
+      }
+      const salvo = atual ? await db.clube.update({ where: { id: atual.id }, data: dados }) : await db.clube.create({ data: dados })
+      const nomeConta = `${nomes.titular.get(titularId)?.nome} · ${nomes.programa.get(programaId)?.nome}`
+      await auditar({
+        usuario: USUARIO_CLAUDE, acao: atual ? 'ALTERAR' : 'CRIAR', entidade: 'Clube', entidadeId: salvo.id,
+        resumo:
+          `${atual ? 'Alterou' : 'Cadastrou'} o clube de ${nomeConta}: dia ${salvo.dia}, ${salvo.pontos} pontos + ${salvo.bonus} de bônus, ` +
+          `${formatarReais(salvo.valor)}${salvo.ativo ? '' : ' (desligado)'}`,
+      })
+      const lancadas = await lancarClubesVencidos(true)
+      return { id: salvo.id, clube: nomeConta, ativo: salvo.ativo, entradasLancadasAgora: lancadas }
+    },
+  },
+  {
+    name: 'ligar_clubes_automaticos',
+    edicao: true,
+    description: 'Liga ou desliga, de uma vez, o lançamento automático de todos os clubes (os cadastros continuam guardados).',
+    inputSchema: { type: 'object', properties: { ligado: { type: 'boolean' } }, required: ['ligado'] },
+    executar: async (args) => {
+      const ligado = Boolean(args.ligado)
+      await definirClubesAutomaticos(ligado)
+      await auditar({
+        usuario: USUARIO_CLAUDE, acao: 'ALTERAR', entidade: 'Clube',
+        resumo: `${ligado ? 'Ligou' : 'Desligou'} o lançamento automático dos clubes`,
+      })
+      return { lancamentoAutomaticoLigado: ligado }
+    },
+  },
+  {
+    name: 'confirmar_previstos',
+    edicao: true,
+    description:
+      'Confirma pelo extrato as entradas de clube lançadas automaticamente (tira o "previsto") de uma conta até a data ' +
+      'informada (padrão: hoje). Use depois de ver no extrato do programa que os pontos caíram como previsto. Se vieram ' +
+      'diferentes, corrija a entrada com salvar_entrada antes.',
+    inputSchema: { type: 'object', properties: { pessoa: PESSOA, programa: PROGRAMA, ate: DATA }, required: ['pessoa', 'programa'] },
+    executar: async (args) => {
+      const nomes = await carregarNomes()
+      const titular = achar(nomes.titulares, args.pessoa, 'Pessoa')
+      const programa = achar(nomes.programas, args.programa, 'Programa')
+      const ate = args.ate ? lerData(args.ate) : hoje()
+      if (!ate) throw new ErroFerramenta('Data inválida (AAAA-MM-DD).')
+      const confirmados = await confirmarPrevistos({ usuario: USUARIO_CLAUDE, titular, programa, ate })
+      return { pessoa: titular.nome, programa: programa.nome, confirmados }
     },
   },
   {
@@ -548,6 +670,7 @@ export const FERRAMENTAS: Ferramenta[] = [
 
 /** Executa uma ferramenta e devolve o resultado no formato do MCP. */
 export async function chamarFerramenta(nome: string, args: Args, edicao: boolean) {
+  await lancarClubesVencidos().catch((e) => console.error('Falha ao lançar clubes automáticos', e))
   const f = FERRAMENTAS.find((x) => x.name === nome)
   const erro = (texto: string) => ({ content: [{ type: 'text', text: texto }], isError: true })
   if (!f) return erro(`Ferramenta desconhecida: ${nome}`)

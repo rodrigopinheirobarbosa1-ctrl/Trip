@@ -3,7 +3,7 @@ import { db } from './db'
 import { carregarCarteira, carregarNomes } from './dados'
 
 export type Pendencia = {
-  tipo: 'SALDO_NEGATIVO' | 'VENDA_SEM_VALOR' | 'CUSTO_SUBESTIMADO'
+  tipo: 'SALDO_NEGATIVO' | 'VENDA_SEM_VALOR' | 'CUSTO_SUBESTIMADO' | 'CLUBE_PREVISTO'
   titulo: string
   detalhe: string
   link: string
@@ -81,6 +81,23 @@ export async function listarPendencias(): Promise<Pendencia[]> {
       titulo: `Venda sem valor: ${s.pontos.toLocaleString('pt-BR')} pontos ${s.programa.nome} de ${s.titular.nome}`,
       detalhe: `Emissão de ${s.data.toLocaleDateString('pt-BR', { timeZone: 'UTC' })} marcada como venda, mas sem valor de venda. O lucro dela aparece negativo.`,
       link: `/saidas/${s.id}`,
+    })
+  }
+  // Clubes lançados automaticamente há mais de 10 dias sem o extrato confirmar.
+  const limite = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)
+  const previstos = await db.entrada.findMany({
+    where: { previsto: true, data: { lt: limite } },
+    include: { titular: true, programa: true },
+    orderBy: { data: 'asc' },
+  })
+  for (const e of previstos) {
+    lista.push({
+      tipo: 'CLUBE_PREVISTO',
+      titulo: `Clube sem confirmação: ${e.pontos.toLocaleString('pt-BR')} pontos ${e.programa.nome} de ${e.titular.nome} (${data(e.data)})`,
+      detalhe:
+        'Lançado automaticamente e ainda não confirmado pelo extrato. Confira no app do programa: se os pontos caíram, ' +
+        'marque a conta como conferida (em Conferência de saldos); se não caíram ou vieram diferentes, corrija ou exclua a entrada.',
+      link: `/extrato?titular=${e.titularId}&programa=${e.programaId}`,
     })
   }
   return lista

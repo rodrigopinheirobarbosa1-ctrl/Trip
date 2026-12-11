@@ -89,6 +89,7 @@ model Titular {
   criadoEm          DateTime              @default(now())
   contas            ContaPrograma[]
   conferencias      ConferenciaSaldo[]
+  clubes            Clube[]
   entradas          Entrada[]
   transferencias    Transferencia[]
   saidas            Saida[]
@@ -117,6 +118,7 @@ model Programa {
   criadoEm              DateTime           @default(now())
   contas                ContaPrograma[]
   conferencias          ConferenciaSaldo[]
+  clubes                Clube[]
   entradas              Entrada[]
   saidas                Saida[]
   transferenciasDe      Transferencia[]    @relation("origem")
@@ -161,6 +163,7 @@ model Cartao {
   final    String?
   ativo    Boolean   @default(true)
   entradas Entrada[]
+  clubes   Clube[]
 }
 
 // ----------------------------------------------------------------------------
@@ -207,9 +210,44 @@ model Entrada {
   atualizadoEm            DateTime         @updatedAt
   /// Transferências imediatas que levaram os pontos desta compra.
   transferenciasImediatas Transferencia[]  @relation("compraImediata")
+  /// Lançada automaticamente por um clube (assinatura mensal).
+  clubeId                 String?
+  clube                   Clube?           @relation(fields: [clubeId], references: [id], onDelete: SetNull)
+  /// Mês do clube (AAAA-MM), para não lançar o mesmo mês duas vezes.
+  competencia             String?
+  /// Lançamento automático ainda não confirmado pelo extrato do programa.
+  previsto                Boolean          @default(false)
 
+  @@unique([clubeId, competencia, categoria])
   @@index([data])
   @@index([titularId, programaId])
+}
+
+/// Clube (assinatura) de um programa: todo mês, no dia indicado, o Trip lança
+/// sozinho os pontos do clube (compra) e o bônus, como "previstos" até o
+/// extrato confirmar.
+model Clube {
+  id             String         @id @default(cuid())
+  titularId      String
+  titular        Titular        @relation(fields: [titularId], references: [id], onDelete: Cascade)
+  programaId     String
+  programa       Programa       @relation(fields: [programaId], references: [id], onDelete: Cascade)
+  /// Dia do mês em que os pontos caem (1 a 31; em meses mais curtos, o último dia).
+  dia            Int
+  pontos         Int
+  /// Bônus mensal do clube (sem custo). Zero se não houver.
+  bonus          Int            @default(0)
+  /// Valor da mensalidade (centavos).
+  valor          Int            @default(0)
+  formaPagamento FormaPagamento @default(CARTAO)
+  cartaoId       String?
+  cartao         Cartao?        @relation(fields: [cartaoId], references: [id], onDelete: SetNull)
+  /// Primeiro mês a lançar automaticamente.
+  inicio         DateTime       @db.Date
+  ativo          Boolean        @default(true)
+  observacao     String?
+  criadoEm       DateTime       @default(now())
+  entradas       Entrada[]
 }
 
 /// Transferencia entre programas do mesmo titular, com bonus ou desagio.
