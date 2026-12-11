@@ -19,6 +19,7 @@ import { chavePosicao, rotuloTrimestre, type CustoMovimento } from './carteira'
 import { centavosParaCampo, formatarReais, hoje, lerData } from './formatos'
 import { auditar } from './audit'
 import { ErroFormulario } from './form-dados'
+import { mesesTrimestrais } from './clubes-regras'
 import { CATEGORIAS_ENTRADA, FORMAS_PAGAMENTO, TIPOS_SAIDA } from './rotulos'
 import { gravarEntrada, gravarSaida, gravarTransferencia, removerEntrada, removerSaida, removerTransferencia } from './lancamentos'
 import { USUARIO_CLAUDE } from './ligacao-claude'
@@ -553,7 +554,9 @@ export const FERRAMENTAS: Ferramenta[] = [
       return {
         lancamentoAutomaticoLigado: ligado,
         clubes: clubes.map((c) => ({
-          id: c.id, pessoa: c.titular.nome, programa: c.programa.nome, dia: c.dia, pontos: c.pontos, bonus: c.bonus,
+          id: c.id, pessoa: c.titular.nome, programa: c.programa.nome, dia: c.dia, pontos: c.pontos, bonusMensal: c.bonus,
+          bonusMensalAte: c.bonusAte ? (dia(c.bonusAte) ?? "").slice(0, 7) : null, bonusTrimestral: c.bonusTrimestral,
+          mesesBonusTrimestral: mesesTrimestrais(c.mesBonusTrimestral) || null,
           valor: reais(c.valor), formaPagamento: c.formaPagamento, cartao: c.cartao?.nome ?? null, inicio: dia(c.inicio),
           ativo: c.ativo, observacao: c.observacao,
         })),
@@ -568,13 +571,17 @@ export const FERRAMENTAS: Ferramenta[] = [
     edicao: true,
     description:
       'Cria ou altera um clube (assinatura mensal). Sem id, cria. dia = dia do mês em que os pontos caem; pontos = pontos do ' +
-      'clube; bonus = bônus mensal (0 se não houver); valor = mensalidade em reais; inicio = primeiro mês a lançar ' +
+      'clube; bonus = bônus mensal promocional (0 se não houver); bonusAte = último mês do bônus mensal (AAAA-MM-DD, ' +
+      'normalmente 12 meses depois da adesão; vazio = sem prazo); bonusTrimestral = bônus por tempo de assinatura, creditado de 3 ' +
+      'em 3 meses; mesBonusTrimestral = um dos meses (1 a 12) em que ele cai. Os dois bônus saem num só lançamento; valor = mensalidade em reais; inicio = primeiro mês a lançar ' +
       '(AAAA-MM-DD; os meses anteriores não são lançados). ativo=false desliga o clube. Ao alterar, só os campos informados mudam.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string' }, pessoa: PESSOA, programa: PROGRAMA,
         dia: { type: 'number' }, pontos: { type: 'number' }, bonus: { type: 'number' },
+        bonusAte: { type: ['string', 'null'], description: 'Data no formato AAAA-MM-DD; null = sem prazo.' },
+        bonusTrimestral: { type: 'number' }, mesBonusTrimestral: { type: ['number', 'null'] },
         valor: { type: 'number', description: 'Mensalidade em reais.' },
         formaPagamento: { type: 'string', enum: ['PIX', 'CARTAO', 'BOLETO', 'DINHEIRO', 'OUTRO', 'SEM_DESEMBOLSO'] },
         cartao: { type: 'string', description: 'Nome ou id do cartão.' },
@@ -596,6 +603,18 @@ export const FERRAMENTAS: Ferramenta[] = [
       if (!diaClube || !Number.isInteger(diaClube) || diaClube < 1 || diaClube > 31) throw new ErroFerramenta('Dia inválido (1 a 31).')
       if (!pontos || !Number.isInteger(pontos) || pontos <= 0) throw new ErroFerramenta('Pontos inválidos.')
       if (!Number.isInteger(bonus) || bonus < 0) throw new ErroFerramenta('Bônus inválido.')
+      const bonusAte =
+        args.bonusAte !== undefined ? (args.bonusAte ? lerData(args.bonusAte) : null) : (atual?.bonusAte ?? null)
+      if (args.bonusAte && !bonusAte) throw new ErroFerramenta('bonusAte inválido (AAAA-MM-DD).')
+      const bonusTrimestral = args.bonusTrimestral !== undefined ? Number(args.bonusTrimestral) : (atual?.bonusTrimestral ?? 0)
+      if (!Number.isInteger(bonusTrimestral) || bonusTrimestral < 0) throw new ErroFerramenta('Bônus trimestral inválido.')
+      const mesBonusTrimestral =
+        args.mesBonusTrimestral !== undefined
+          ? args.mesBonusTrimestral === null ? null : Number(args.mesBonusTrimestral)
+          : (atual?.mesBonusTrimestral ?? null)
+      if (mesBonusTrimestral !== null && (!Number.isInteger(mesBonusTrimestral) || mesBonusTrimestral < 1 || mesBonusTrimestral > 12))
+        throw new ErroFerramenta('mesBonusTrimestral deve ser de 1 a 12.')
+      if (bonusTrimestral > 0 && !mesBonusTrimestral) throw new ErroFerramenta('Informe mesBonusTrimestral (1 a 12).')
       if (!Number.isFinite(valor) || valor < 0) throw new ErroFerramenta('Valor inválido.')
       if (!inicio) throw new ErroFerramenta('Data de início inválida (AAAA-MM-DD).')
       const formaPagamento = (args.formaPagamento as string | undefined) ?? atual?.formaPagamento ?? 'CARTAO'
@@ -604,7 +623,7 @@ export const FERRAMENTAS: Ferramenta[] = [
       const cartaoId =
         args.cartao !== undefined ? (args.cartao ? achar(cartoes, args.cartao, 'Cartão').id : null) : (atual?.cartaoId ?? null)
       const dados = {
-        titularId, programaId, dia: diaClube, pontos, bonus, valor,
+        titularId, programaId, dia: diaClube, pontos, bonus, bonusAte, bonusTrimestral, mesBonusTrimestral, valor,
         formaPagamento: formaPagamento as 'PIX' | 'CARTAO' | 'BOLETO' | 'DINHEIRO' | 'OUTRO' | 'SEM_DESEMBOLSO',
         cartaoId, inicio,
         ativo: args.ativo !== undefined ? Boolean(args.ativo) : (atual?.ativo ?? true),
@@ -615,7 +634,7 @@ export const FERRAMENTAS: Ferramenta[] = [
       await auditar({
         usuario: USUARIO_CLAUDE, acao: atual ? 'ALTERAR' : 'CRIAR', entidade: 'Clube', entidadeId: salvo.id,
         resumo:
-          `${atual ? 'Alterou' : 'Cadastrou'} o clube de ${nomeConta}: dia ${salvo.dia}, ${salvo.pontos} pontos + ${salvo.bonus} de bônus, ` +
+          `${atual ? 'Alterou' : 'Cadastrou'} o clube de ${nomeConta}: dia ${salvo.dia}, ${salvo.pontos} pontos + ${salvo.bonus} de bônus mensal + ${salvo.bonusTrimestral} trimestral, ` +
           `${formatarReais(salvo.valor)}${salvo.ativo ? '' : ' (desligado)'}`,
       })
       const lancadas = await lancarClubesVencidos(true)

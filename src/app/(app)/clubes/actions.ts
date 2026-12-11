@@ -23,6 +23,14 @@ import type { EstadoForm } from '@/components/form'
 
 const FORMAS = Object.keys(FORMAS_PAGAMENTO) as (keyof typeof FORMAS_PAGAMENTO)[]
 
+/** Campo <input type="month"> ("2027-06") → 1º dia do mês. */
+function lerMes(texto: string | null): Date | null {
+  if (!texto) return null
+  const m = /^(\d{4})-(\d{2})$/.exec(texto)
+  if (!m) throw new ErroFormulario('Mês inválido em "Bônus mensal até".')
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))
+}
+
 function atualizar() {
   revalidatePath('/clubes')
   revalidatePath('/extrato')
@@ -56,7 +64,10 @@ export async function salvarClubeAction(id: string | null, _e: EstadoForm, dados
       programaId: textoObrigatorio(dados, 'programaId', 'Programa'),
       dia: inteiroEntre(dados, 'dia', 'Dia do mês', 1, 31, 1),
       pontos: pontosObrigatorio(dados, 'pontos', 'Pontos do clube'),
-      bonus: textoOpcional(dados, 'bonus') ? pontosObrigatorio(dados, 'bonus', 'Bônus') : 0,
+      bonus: textoOpcional(dados, 'bonus') ? pontosObrigatorio(dados, 'bonus', 'Bônus mensal') : 0,
+      bonusAte: lerMes(textoOpcional(dados, 'bonusAte')),
+      bonusTrimestral: textoOpcional(dados, 'bonusTrimestral') ? pontosObrigatorio(dados, 'bonusTrimestral', 'Bônus trimestral') : 0,
+      mesBonusTrimestral: textoOpcional(dados, 'mesBonusTrimestral') ? inteiroEntre(dados, 'mesBonusTrimestral', 'Mês do bônus trimestral', 1, 12, 1) : null,
       valor: centavosOpcional(dados, 'valor', 'Mensalidade'),
       formaPagamento,
       cartaoId: formaPagamento === 'CARTAO' ? textoOpcional(dados, 'cartaoId') : null,
@@ -64,7 +75,8 @@ export async function salvarClubeAction(id: string | null, _e: EstadoForm, dados
       observacao: textoOpcional(dados, 'observacao'),
     }
     if (novo.pontos <= 0) throw new ErroFormulario('Os pontos do clube precisam ser maiores que zero.')
-    if (novo.bonus < 0) throw new ErroFormulario('O bônus não pode ser negativo.')
+    if (novo.bonus < 0 || novo.bonusTrimestral < 0) throw new ErroFormulario('O bônus não pode ser negativo.')
+    if (novo.bonusTrimestral > 0 && !novo.mesBonusTrimestral) throw new ErroFormulario('Escolha um mês em que o bônus trimestral cai.')
     const salvo = id ? await db.clube.update({ where: { id }, data: novo }) : await db.clube.create({ data: novo })
     const [titular, programa] = await Promise.all([
       db.titular.findUnique({ where: { id: salvo.titularId } }),
@@ -77,7 +89,7 @@ export async function salvarClubeAction(id: string | null, _e: EstadoForm, dados
       entidadeId: salvo.id,
       resumo:
         `${id ? 'Alterou' : 'Cadastrou'} o clube de ${titular?.nome} · ${programa?.nome}: dia ${salvo.dia}, ` +
-        `${salvo.pontos} pontos + ${salvo.bonus} de bônus, ${formatarReais(salvo.valor)}`,
+        `${salvo.pontos} pontos + ${salvo.bonus} de bônus mensal + ${salvo.bonusTrimestral} trimestral, ${formatarReais(salvo.valor)}`,
     })
     await lancarClubesVencidos(true)
     atualizar()

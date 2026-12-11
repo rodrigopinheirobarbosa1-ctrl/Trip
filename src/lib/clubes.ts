@@ -3,11 +3,13 @@ import { db } from './db'
 import { auditar } from './audit'
 import type { UsuarioLogado } from './auth'
 import { formatarData, formatarPontos, hoje } from './formatos'
+import { bonusDoMes } from './clubes-regras'
 
 /**
  * Clubes (assinaturas mensais dos programas). Todo mês, a partir do dia do
  * clube, o Trip lança sozinho duas entradas: os pontos do clube (compra, com o
- * valor da mensalidade) e o bônus (sem custo). Elas ficam "previstas" até o
+ * valor da mensalidade) e o bônus (sem custo: mensal promocional + trimestral
+ * por tempo de assinatura, ver clubes-regras.ts). Elas ficam "previstas" até o
  * extrato confirmar: ao marcar a conta como conferida com o saldo batendo, ou
  * pelo botão/ferramenta de confirmação.
  */
@@ -89,7 +91,8 @@ export async function lancarClubesVencidos(forcar = false): Promise<number> {
 
       const novas: { categoria: 'COMPRA' | 'BONUS'; pontos: number }[] = []
       if (clube.pontos > 0 && !jaTem('COMPRA', clube.pontos)) novas.push({ categoria: 'COMPRA', pontos: clube.pontos })
-      if (clube.bonus > 0 && !jaTem('BONUS', clube.bonus)) novas.push({ categoria: 'BONUS', pontos: clube.bonus })
+      const bonus = bonusDoMes(clube, ano, mes)
+      if (bonus > 0 && !jaTem('BONUS', bonus)) novas.push({ categoria: 'BONUS', pontos: bonus })
 
       for (const n of novas) {
         const compra = n.categoria === 'COMPRA'
