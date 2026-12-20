@@ -14,7 +14,7 @@ export default async function EditarTransferencia({ params }: { params: Promise<
   const t = await db.transferencia.findUnique({ where: { id }, include: { compra: true } })
   if (!t) notFound()
   const [listas, saldos, carteira, origem] = await Promise.all([
-    listasLancamento({ titulares: [t.titularId], programas: [t.origemId, t.destinoId] }),
+    listasLancamento({ titulares: [t.titularId, t.titularDestinoId ?? ''], programas: [t.origemId, t.destinoId] }),
     saldosParaFormulario(),
     carregarCarteira(),
     db.programa.findUnique({ where: { id: t.origemId } }),
@@ -68,6 +68,7 @@ export default async function EditarTransferencia({ params }: { params: Promise<
           valores={{
             data: dataParaCampo(t.data),
             titularId: t.titularId,
+            titularDestinoId: t.titularDestinoId ?? '',
             origemId: t.origemId,
             destinoId: t.destinoId,
             pontos: formatarPontos(t.pontos),

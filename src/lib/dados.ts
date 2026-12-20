@@ -17,7 +17,8 @@ export async function carregarMovimentos(): Promise<Movimentos> {
     }),
     db.transferencia.findMany({
       select: {
-        id: true, data: true, titularId: true, origemId: true, destinoId: true, pontos: true, pontosDestino: true, compraId: true,
+        id: true, data: true, titularId: true, titularDestinoId: true, origemId: true, destinoId: true, pontos: true, pontosDestino: true,
+        compraId: true,
         criadoEm: true,
       },
     }),

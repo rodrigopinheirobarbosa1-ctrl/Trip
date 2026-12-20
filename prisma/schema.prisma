@@ -91,7 +91,8 @@ model Titular {
   conferencias      ConferenciaSaldo[]
   clubes            Clube[]
   entradas          Entrada[]
-  transferencias    Transferencia[]
+  transferencias    Transferencia[]       @relation("transferenciaTitular")
+  recebidas         Transferencia[]       @relation("transferenciaTitularDestino")
   saidas            Saida[]
   movimentos        MovimentoFinanceiro[]
 }
@@ -262,7 +263,11 @@ model Transferencia {
   id              String   @id @default(cuid())
   data            DateTime @db.Date
   titularId       String
-  titular         Titular  @relation(fields: [titularId], references: [id], onDelete: Restrict)
+  titular         Titular  @relation("transferenciaTitular", fields: [titularId], references: [id], onDelete: Restrict)
+  /// Pessoa que recebe, quando os pontos vão para o CPF de outra pessoa
+  /// (ex.: Livelo do Rodrigo → Smiles da Erika). Vazio = a mesma pessoa.
+  titularDestinoId String?
+  titularDestino   Titular? @relation("transferenciaTitularDestino", fields: [titularDestinoId], references: [id], onDelete: Restrict)
   origemId        String
   origem          Programa @relation("origem", fields: [origemId], references: [id], onDelete: Restrict)
   destinoId       String

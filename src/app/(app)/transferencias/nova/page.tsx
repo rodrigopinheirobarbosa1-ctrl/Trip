@@ -11,7 +11,7 @@ export default async function NovaTransferencia({ searchParams }: { searchParams
   const relancamento = ok ? null : await relancarTransferencia(relancar)
   const v = relancamento?.valores
   const [listas, saldos] = await Promise.all([
-    listasLancamento(v ? { titulares: [v.titularId ?? ''], programas: [v.origemId ?? '', v.destinoId ?? ''] } : {}),
+    listasLancamento(v ? { titulares: [v.titularId ?? '', v.titularDestinoId ?? ''], programas: [v.origemId ?? '', v.destinoId ?? ''] } : {}),
     saldosParaFormulario(),
   ])
 
@@ -35,6 +35,7 @@ export default async function NovaTransferencia({ searchParams }: { searchParams
           valores={{
             data: dataParaCampo(hoje()),
             titularId: '',
+            titularDestinoId: '',
             origemId: '',
             destinoId: '',
             pontos: '',

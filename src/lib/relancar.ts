@@ -53,6 +53,7 @@ export type Retrato =
       tipo: 'TRANSFERENCIA'
       data: string
       titularId: string
+      titularDestinoId?: string | null
       origemId: string
       destinoId: string
       pontos: number
@@ -88,11 +89,11 @@ export function retratoSaida(s: {
 }
 
 export function retratoTransferencia(t: {
-  data: Date; titularId: string; origemId: string; destinoId: string; pontos: number; bonusPercentual: number
-  pontosDestino: number; observacao: string | null
+  data: Date; titularId: string; titularDestinoId?: string | null; origemId: string; destinoId: string; pontos: number
+  bonusPercentual: number; pontosDestino: number; observacao: string | null
 }): Retrato {
   return {
-    tipo: 'TRANSFERENCIA', data: dia(t.data)!, titularId: t.titularId, origemId: t.origemId, destinoId: t.destinoId,
+    tipo: 'TRANSFERENCIA', data: dia(t.data)!, titularId: t.titularId, titularDestinoId: t.titularDestinoId ?? null, origemId: t.origemId, destinoId: t.destinoId,
     pontos: t.pontos, bonusPercentual: t.bonusPercentual, pontosDestino: t.pontosDestino, observacao: t.observacao,
   }
 }

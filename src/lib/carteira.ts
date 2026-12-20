@@ -63,6 +63,8 @@ export type MovTransferencia = {
   id: string
   data: Date
   titularId: string
+  /** Pessoa que recebe, quando é outro CPF. Vazio = a mesma pessoa. */
+  titularDestinoId?: string | null
   origemId: string
   destinoId: string
   pontos: number
@@ -375,7 +377,7 @@ function calcularComMedias(movs: Movimentos, ate: Date | undefined, medias: Map<
       anotar(origem, { tipo: 'TRANSFERENCIA_ENVIADA', id: t.id, data: t.data, pontos: -t.pontos, custo: -r.custo })
       custoTransferencias.set(t.id, { ...r, saldoDepois: origem.posicao.pontos })
 
-      const destino = estado(t.titularId, t.destinoId)
+      const destino = estado(t.titularDestinoId ?? t.titularId, t.destinoId)
       if (t.pontosDestino > 0) {
         acrescentar(destino, { id: t.id, origem: 'TRANSFERENCIA', data: t.data, pontos: t.pontosDestino, custo: r.custo })
       }
@@ -444,7 +446,7 @@ export function calcularCmpRecente(
   }
   for (const t of movs.transferencias) {
     if (t.pontosDestino <= 0 || !dentro(t.data)) continue
-    somar(chavePosicao(t.titularId, t.destinoId), t.pontosDestino, carteira.custoTransferencias.get(t.id)?.custo ?? 0)
+    somar(chavePosicao(t.titularDestinoId ?? t.titularId, t.destinoId), t.pontosDestino, carteira.custoTransferencias.get(t.id)?.custo ?? 0)
   }
   return total
 }

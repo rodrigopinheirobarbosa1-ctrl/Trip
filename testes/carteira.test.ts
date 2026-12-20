@@ -354,3 +354,17 @@ test('trimestre: saída que usa pontos do trimestre aberto fica provisória e mu
   const depois = calcularCarteira(comBonus, undefined, { hoje: d('2026-11-20') }).custoSaidas.get('s')!
   assert.equal(Math.round(depois.custo), 20000)
 })
+
+test('transferência para o CPF de outra pessoa: sai de quem envia e chega em quem recebe, com o custo', () => {
+  const m = vazio()
+  m.entradas.push({ id: 'e', data: d('2026-01-01'), titularId: 'rod', programaId: 'liv', pontos: 100000, valor: 300000 })
+  m.transferencias.push({
+    id: 't', data: d('2026-02-01'), titularId: 'rod', titularDestinoId: 'eri', origemId: 'liv', destinoId: 'smi',
+    pontos: 40000, pontosDestino: 80000,
+  })
+  const c = calcularCarteira(m, undefined, PEPS)
+  assert.equal(c.posicoes.get(chavePosicao('rod', 'liv'))?.pontos, 60000)
+  assert.equal(c.posicoes.get(chavePosicao('eri', 'smi'))?.pontos, 80000)
+  assert.equal(c.posicoes.get(chavePosicao('rod', 'smi'))?.pontos ?? 0, 0)
+  assert.equal(c.posicoes.get(chavePosicao('eri', 'smi'))?.custo, 120000)
+})

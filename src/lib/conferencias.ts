@@ -54,7 +54,7 @@ export async function carregarConferencias(): Promise<Map<string, Conferencia>> 
   const [entradas, saidas, transferencias] = await Promise.all([
     db.entrada.findMany({ select: { data: true, titularId: true, programaId: true } }),
     db.saida.findMany({ select: { data: true, titularId: true, programaId: true } }),
-    db.transferencia.findMany({ select: { data: true, titularId: true, origemId: true, destinoId: true } }),
+    db.transferencia.findMany({ select: { data: true, titularId: true, titularDestinoId: true, origemId: true, destinoId: true } }),
   ])
   const datas = new Map<string, number[]>()
   const anotar = (titularId: string, programaId: string, data: Date) => {
@@ -67,7 +67,7 @@ export async function carregarConferencias(): Promise<Map<string, Conferencia>> 
   for (const s of saidas) anotar(s.titularId, s.programaId, s.data)
   for (const t of transferencias) {
     anotar(t.titularId, t.origemId, t.data)
-    anotar(t.titularId, t.destinoId, t.data)
+    anotar(t.titularDestinoId ?? t.titularId, t.destinoId, t.data)
   }
 
   for (const c of conferencias) {
