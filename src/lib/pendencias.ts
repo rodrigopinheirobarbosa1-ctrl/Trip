@@ -22,7 +22,7 @@ export async function listarPendencias(): Promise<Pendencia[]> {
       include: { titular: true, programa: true },
       orderBy: { data: 'asc' },
     }),
-    db.transferencia.findMany({ include: { titular: true, origem: true, destino: true }, orderBy: { data: 'asc' } }),
+    db.transferencia.findMany({ include: { titular: true, titularDestino: true, origem: true, destino: true }, orderBy: { data: 'asc' } }),
     db.saida.findMany({ include: { titular: true, programa: true }, orderBy: { data: 'asc' } }),
   ])
 
@@ -51,7 +51,9 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     lista.push({
       tipo: 'CUSTO_SUBESTIMADO',
       titulo:
-        `Transferência ${t.origem.nome} → ${t.destino.nome} de ${t.titular.nome} (${data(t.data)}): ` +
+        `Transferência ${t.origem.nome} → ${t.destino.nome} de ${t.titular.nome}` +
+        (t.titularDestino ? ` para ${t.titularDestino.nome}` : '') +
+        ` (${data(t.data)}): ` +
         `faltaram ${c.semLote.toLocaleString('pt-BR')} pontos na origem`,
       detalhe:
         `Saíram ${t.pontos.toLocaleString('pt-BR')} pontos, mas a ${t.origem.nome} de ${t.titular.nome} só tinha ` +

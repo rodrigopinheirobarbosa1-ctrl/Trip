@@ -115,10 +115,14 @@ async function verLancamento(tipo: string, id: string) {
     }
   }
   if (tipo === 'transferencia') {
-    const t = await db.transferencia.findUnique({ where: { id }, include: { titular: true, origem: true, destino: true } })
+    const t = await db.transferencia.findUnique({
+      where: { id },
+      include: { titular: true, titularDestino: true, origem: true, destino: true },
+    })
     if (!t) throw new ErroFerramenta('Transferência não encontrada.')
     return {
-      tipo, id: t.id, data: dia(t.data), pessoa: t.titular.nome, origem: t.origem.nome, destino: t.destino.nome,
+      tipo, id: t.id, data: dia(t.data), pessoa: t.titular.nome, pessoaDestino: t.titularDestino?.nome ?? t.titular.nome,
+      origem: t.origem.nome, destino: t.destino.nome,
       pontos: t.pontos, bonusPercentual: t.bonusPercentual, pontosDestino: t.pontosDestino, imediata: !!t.compraId,
       compraId: t.compraId, observacao: t.observacao, lancadoPor: t.criadoPor, lancadoEm: t.criadoEm,
       custoLevado: custoMovimento(carteira.custoTransferencias.get(t.id)),
@@ -263,6 +267,10 @@ async function salvarTransferencia(args: Args) {
   const dados = formulario({
     data: texto(args.data) ?? dia(atual?.data),
     titularId: args.pessoa !== undefined ? achar(nomes.titulares, args.pessoa, 'Pessoa').id : atual?.titularId,
+    titularDestinoId:
+      args.pessoaDestino !== undefined
+        ? args.pessoaDestino ? achar(nomes.titulares, args.pessoaDestino, 'Pessoa que recebe').id : undefined
+        : atual?.titularDestinoId ?? undefined,
     origemId: args.origem !== undefined ? achar(nomes.programas, args.origem, 'Programa de origem').id : atual?.origemId,
     destinoId: args.destino !== undefined ? achar(nomes.programas, args.destino, 'Programa de destino').id : atual?.destinoId,
     pontos: campoInteiro(args.pontos) ?? (atual ? String(atual.pontos) : undefined),
@@ -456,12 +464,14 @@ export const FERRAMENTAS: Ferramenta[] = [
     name: 'salvar_transferencia',
     edicao: true,
     description:
-      'Cria ou altera uma transferência entre programas da mesma pessoa. Sem pontosDestino, o sistema calcula pelos pontos e pelo bônus. ' +
+      'Cria ou altera uma transferência entre programas. pessoa é quem envia; pessoaDestino, quem recebe quando é outro CPF ' +
+      '(ex.: conta família; vazio = a mesma pessoa). Sem pontosDestino, o sistema calcula pelos pontos e pelo bônus. ' +
       'imediata=true liga à compra de pontos feita na hora na origem.',
     inputSchema: {
       type: 'object',
       properties: {
         id: ID_OPCIONAL, data: DATA, pessoa: PESSOA,
+        pessoaDestino: { type: 'string', description: 'Quem recebe, se for outra pessoa (nome ou id). Texto vazio volta para a mesma pessoa.' },
         origem: { type: 'string', description: 'Programa de origem (nome ou id).' },
         destino: { type: 'string', description: 'Programa de destino (nome ou id).' },
         pontos: { type: 'number' }, bonusPercentual: { type: 'number' }, pontosDestino: { type: 'number' },

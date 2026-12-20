@@ -216,7 +216,13 @@ export async function removerSaida(usuario: UsuarioLogado, id: string): Promise<
 function lerTransferencia(dados: FormData) {
   const origemId = textoObrigatorio(dados, 'origemId', 'Programa de origem')
   const destinoId = textoObrigatorio(dados, 'destinoId', 'Programa de destino')
-  if (origemId === destinoId) throw new ErroFormulario('Origem e destino precisam ser programas diferentes.')
+  const titularId = textoObrigatorio(dados, 'titularId', 'Pessoa')
+  // Outra pessoa recebe (ex.: conta família): vazio ou igual = a mesma pessoa.
+  const recebe = textoOpcional(dados, 'titularDestinoId')
+  const titularDestinoId = recebe && recebe !== titularId ? recebe : null
+  if (origemId === destinoId && !titularDestinoId) {
+    throw new ErroFormulario('Origem e destino precisam ser programas diferentes (ou ir para outra pessoa).')
+  }
   const pontos = pontosObrigatorio(dados, 'pontos', 'Pontos transferidos')
   const bonusPercentual = numeroOpcional(dados, 'bonusPercentual', 'Bônus (%)') ?? 0
   if (bonusPercentual <= -100 || bonusPercentual > 1000) throw new ErroFormulario('O bônus deve ficar entre -99% e 1000%.')
@@ -225,7 +231,8 @@ function lerTransferencia(dados: FormData) {
   const pontosDestino = informado && informado > 0 ? informado : calcularPontosDestino(pontos, bonusPercentual)
   return {
     data: dataObrigatoria(dados, 'data', 'Data'),
-    titularId: textoObrigatorio(dados, 'titularId', 'Pessoa'),
+    titularId,
+    titularDestinoId,
     origemId,
     destinoId,
     pontos,
@@ -275,7 +282,7 @@ const transferenciaNaCarteira = (
   ordem: number,
   compraId: string | null,
 ): MovTransferencia => ({
-  id, data: t.data, titularId: t.titularId, origemId: t.origemId, destinoId: t.destinoId,
+  id, data: t.data, titularId: t.titularId, titularDestinoId: t.titularDestinoId, origemId: t.origemId, destinoId: t.destinoId,
   pontos: t.pontos, pontosDestino: t.pontosDestino, ordem, compraId,
 })
 
@@ -286,9 +293,11 @@ export async function gravarTransferencia(usuario: UsuarioLogado, id: string | n
 
   const chaves: [string, string][] = [
     [nova.titularId, nova.origemId],
-    [nova.titularId, nova.destinoId],
+    [nova.titularDestinoId ?? nova.titularId, nova.destinoId],
   ]
-  if (anterior) chaves.push([anterior.titularId, anterior.origemId], [anterior.titularId, anterior.destinoId])
+  if (anterior) {
+    chaves.push([anterior.titularId, anterior.origemId], [anterior.titularDestinoId ?? anterior.titularId, anterior.destinoId])
+  }
   const erroSaldo = await validarSaldos(
     (m) => ({
       ...m,
@@ -301,7 +310,7 @@ export async function gravarTransferencia(usuario: UsuarioLogado, id: string | n
   )
   if (erroSaldo) return { erro: erroSaldo }
 
-  const inclui = { titular: true, origem: true, destino: true } as const
+  const inclui = { titular: true, titularDestino: true, origem: true, destino: true } as const
   const salvo = anterior
     ? await db.transferencia.update({ where: { id: anterior.id }, data: { ...nova, compraId }, include: inclui })
     : await db.transferencia.create({ data: { ...nova, compraId, criadoPor: usuario.nome }, include: inclui })
@@ -313,17 +322,22 @@ export async function gravarTransferencia(usuario: UsuarioLogado, id: string | n
     entidadeId: salvo.id,
     resumo:
       `${anterior ? 'Alterou' : 'Lançou'} transferência de ${formatarPontos(salvo.pontos)} ${salvo.origem.nome} → ` +
-      `${formatarPontos(salvo.pontosDestino)} ${salvo.destino.nome} (${salvo.titular.nome}, ${formatarData(salvo.data)})` +
+      `${formatarPontos(salvo.pontosDestino)} ${salvo.destino.nome} (${salvo.titular.nome}` +
+      (salvo.titularDestino ? ` → ${salvo.titularDestino.nome}` : '') +
+      `, ${formatarData(salvo.data)})` +
       (compraId ? ' — transferência imediata, com a compra feita na hora' : ''),
   })
   return { id: salvo.id }
 }
 
 export async function removerTransferencia(usuario: UsuarioLogado, id: string): Promise<Resultado> {
-  const t = await db.transferencia.findUniqueOrThrow({ where: { id }, include: { titular: true, origem: true, destino: true } })
+  const t = await db.transferencia.findUniqueOrThrow({
+    where: { id },
+    include: { titular: true, titularDestino: true, origem: true, destino: true },
+  })
   const erroSaldo = await validarSaldos(
     (m) => ({ ...m, transferencias: m.transferencias.filter((x) => x.id !== id) }),
-    [[t.titularId, t.destinoId]],
+    [[t.titularDestinoId ?? t.titularId, t.destinoId]],
   )
   if (erroSaldo) return { erro: `Não dá para excluir: os pontos recebidos já foram usados. ${erroSaldo}` }
   await db.transferencia.delete({ where: { id } })

@@ -19,11 +19,13 @@ export default async function Transferencias({
   const programa = filtros.programa
   const lista = await db.transferencia.findMany({
     where: {
-      titularId: filtros.titular ?? undefined,
       data: intervaloDatas(filtros),
-      ...(programa ? { OR: [{ origemId: programa }, { destinoId: programa }] } : {}),
+      AND: [
+        filtros.titular ? { OR: [{ titularId: filtros.titular }, { titularDestinoId: filtros.titular }] } : {},
+        programa ? { OR: [{ origemId: programa }, { destinoId: programa }] } : {},
+      ],
     },
-    include: { titular: true, origem: true, destino: true },
+    include: { titular: true, titularDestino: true, origem: true, destino: true },
     orderBy: [{ data: 'desc' }, { criadoEm: 'desc' }],
   })
 
@@ -81,7 +83,7 @@ export default async function Transferencias({
                         {formatarData(t.data)}
                       </Link>
                     </Td>
-                    <Td>{t.titular.nome}</Td>
+                    <Td>{t.titularDestino ? `${t.titular.nome} → ${t.titularDestino.nome}` : t.titular.nome}</Td>
                     <Td>{t.origem.nome}</Td>
                     <Td alinhar="direita">{formatarPontos(t.pontos)}</Td>
                     <Td>{t.destino.nome}</Td>

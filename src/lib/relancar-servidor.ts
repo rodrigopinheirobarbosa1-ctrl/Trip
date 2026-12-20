@@ -102,7 +102,8 @@ export async function relancarTransferencia(id: string | undefined) {
   return {
     origem: a.origem, copia: a.copia, duplicado,
     valores: {
-      data: r.data, titularId: r.titularId, origemId: r.origemId, destinoId: r.destinoId, pontos: formatarPontos(r.pontos),
+      data: r.data, titularId: r.titularId, titularDestinoId: r.titularDestinoId ?? '', origemId: r.origemId, destinoId: r.destinoId,
+      pontos: formatarPontos(r.pontos),
       bonusPercentual: String(r.bonusPercentual).replace('.', ','), pontosDestino: formatarPontos(r.pontosDestino),
       observacao: r.observacao ?? '',
     },

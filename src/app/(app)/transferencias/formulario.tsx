@@ -12,6 +12,7 @@ type Item = { id: string; nome: string }
 export type ValoresTransferencia = {
   data: string
   titularId: string
+  titularDestinoId: string
   origemId: string
   destinoId: string
   pontos: string
@@ -37,6 +38,7 @@ export function FormularioTransferencia({
   novo: boolean
 }) {
   const [titularId, setTitularId] = useState(valores.titularId)
+  const [titularDestinoId, setTitularDestinoId] = useState(valores.titularDestinoId)
   const [origemId, setOrigemId] = useState(valores.origemId)
   const [destinoId, setDestinoId] = useState(valores.destinoId)
   const [pontos, setPontos] = useState(valores.pontos)
@@ -44,6 +46,7 @@ export function FormularioTransferencia({
   const [destinoManual, setDestinoManual] = useState(valores.pontosDestino)
   const [imediata, setImediata] = useState(valores.imediata)
 
+  const recebe = titularDestinoId || titularId
   const p = lerPontos(pontos)
   const b = lerNumero(bonus) ?? 0
   const calculado = p && p > 0 ? calcularPontosDestino(p, b) : null
@@ -72,8 +75,21 @@ export function FormularioTransferencia({
         <Campo rotulo="Data">
           <input type="date" name="data" defaultValue={valores.data} required className="campo" />
         </Campo>
-        <Campo rotulo="Pessoa (CPF)">{selecao('titularId', titularId, setTitularId, titulares)}</Campo>
+        <Campo rotulo="Pessoa que envia (CPF)">{selecao('titularId', titularId, setTitularId, titulares)}</Campo>
       </div>
+
+      <Campo rotulo="Pessoa que recebe (CPF)" dica="Mude só quando os pontos caem na conta de outra pessoa (ex.: conta família).">
+        <select name="titularDestinoId" value={titularDestinoId} onChange={(e) => setTitularDestinoId(e.target.value)} className="campo">
+          <option value="">A mesma pessoa</option>
+          {titulares
+            .filter((t) => t.id !== titularId)
+            .map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.nome}
+              </option>
+            ))}
+        </select>
+      </Campo>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1">
@@ -82,7 +98,7 @@ export function FormularioTransferencia({
         </div>
         <div className="space-y-1">
           <Campo rotulo="Vai para o programa">{selecao('destinoId', destinoId, setDestinoId, programas)}</Campo>
-          <SaldoDisponivel saldos={saldos} titularId={titularId} programaId={destinoId} />
+          <SaldoDisponivel saldos={saldos} titularId={recebe} programaId={destinoId} />
         </div>
       </div>
 

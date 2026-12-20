@@ -38,6 +38,7 @@ export function detalharEntrada(e: {
 export function detalharTransferencia(t: {
   data: Date
   titular: { nome: string }
+  titularDestino?: { nome: string } | null
   origem: { nome: string }
   destino: { nome: string }
   pontos: number
@@ -48,6 +49,7 @@ export function detalharTransferencia(t: {
   return juntar([
     `Transferência ${t.origem.nome} → ${t.destino.nome}`,
     `pessoa: ${t.titular.nome}`,
+    t.titularDestino && `recebe: ${t.titularDestino.nome}`,
     `data: ${formatarData(t.data)}`,
     `saíram ${formatarPontos(t.pontos)} pontos ${t.origem.nome}`,
     `bônus: ${formatarPercentual(t.bonusPercentual)}`,
